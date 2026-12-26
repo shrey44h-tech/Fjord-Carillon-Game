@@ -1392,6 +1392,10 @@ window.addEventListener("keydown", (event) => {
     resetGame();
     return;
   }
+  if (event.code === "KeyN" && gameState === "victory" && currentLevel === 1) {
+    setupLevel(2);
+    return;
+  }
   if (gameState !== "playing") return;
   keysDown.add(event.code);
   if (event.key >= "1" && event.key <= "9") {
