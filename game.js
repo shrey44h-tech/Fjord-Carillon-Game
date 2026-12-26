@@ -103,6 +103,7 @@ let selectedBellIndex = 0;
 let draggedRig = null;
 let dragOffsetX = 0;
 const activeRipples = [];
+const floatingFeedbacks = [];
 const keysDown = new Set();
 
 const ALL_BELLS = [];
@@ -143,24 +144,43 @@ function playBellTone(note) {
   }
 
   const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(freq, now);
+  const masterGain = audioCtx.createGain();
+  masterGain.gain.setValueAtTime(0.2, now);
+  masterGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+  masterGain.connect(audioCtx.destination);
 
-  gain.gain.setValueAtTime(0.18, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+  // Fundamental tone
+  const osc1 = audioCtx.createOscillator();
+  osc1.type = "sine";
+  osc1.frequency.setValueAtTime(freq, now);
+  osc1.connect(masterGain);
 
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-  osc.start(now);
-  osc.stop(now + 1.1);
+  // Harmonic overtone (octave)
+  const osc2 = audioCtx.createOscillator();
+  const overtoneGain = audioCtx.createGain();
+  osc2.type = "triangle";
+  osc2.frequency.setValueAtTime(freq * 2, now);
+  overtoneGain.gain.setValueAtTime(0.25, now);
+  overtoneGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+  osc2.connect(overtoneGain);
+  overtoneGain.connect(masterGain);
+
+  osc1.start(now);
+  osc2.start(now);
+  osc1.stop(now + 1.3);
+  osc2.stop(now + 0.6);
 }
 
 function ringBell(bell) {
   if (!bell) return;
-  bell.ringTimer = 0.8;
-  activeRipples.push({ x: bell.x, y: bell.y, radius: bell.radius, alpha: 0.9 });
+  bell.ringTimer = 0.85;
+  activeRipples.push({ x: bell.x, y: bell.y, radius: bell.radius, alpha: 0.95 });
+  floatingFeedbacks.push({
+    x: bell.x,
+    y: bell.y - bell.radius - 8,
+    text: bell.note,
+    alpha: 1.0,
+  });
   playBellTone(bell.note);
 
   for (const gate of ACOUSTIC_GATES) {
@@ -350,6 +370,15 @@ function update(dt) {
     r.alpha -= 1.2 * dt;
     if (r.alpha <= 0) {
       activeRipples.splice(i, 1);
+    }
+  }
+
+  for (let i = floatingFeedbacks.length - 1; i >= 0; i--) {
+    const fb = floatingFeedbacks[i];
+    fb.y -= 28 * dt;
+    fb.alpha -= 1.15 * dt;
+    if (fb.alpha <= 0) {
+      floatingFeedbacks.splice(i, 1);
     }
   }
 }
@@ -614,6 +643,8 @@ function renderCarillonRigs() {
       ctx.save();
       ctx.translate(bx, topY);
       ctx.rotate(bell.sway);
+      const strikeScale = 1 + 0.14 * bell.ringTimer;
+      ctx.scale(strikeScale, strikeScale);
 
       // Hanging rod
       ctx.strokeStyle = "#8d99ae";
@@ -684,6 +715,13 @@ function renderRipples() {
     ctx.beginPath();
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
     ctx.stroke();
+  }
+
+  for (const fb of floatingFeedbacks) {
+    ctx.fillStyle = `rgba(255, 209, 102, ${fb.alpha})`;
+    ctx.font = "700 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(fb.text, fb.x, fb.y);
   }
 }
 
