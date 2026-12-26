@@ -107,6 +107,7 @@ const HARMONIC_CHORDS = [
 ];
 
 let currentLevel = 1; // 1 = Controlled Tutorial Room, 2 = Glacial Channels
+let tutorialStep = 0; // 0 = teach bell striking, 1 = teach chord & gate unlocking
 
 let lastTime = null;
 let elapsedTime = 0;
@@ -254,6 +255,9 @@ function ringBell(bell) {
     alpha: 1.0,
   });
   playBellTone(bell.note);
+  if (currentLevel === 1 && tutorialStep === 0) {
+    tutorialStep = 1;
+  }
   checkChordCompletion(bell.note, bell.x, bell.y);
 
   for (const gate of ACOUSTIC_GATES) {
@@ -990,6 +994,32 @@ function renderControlBar() {
   );
 }
 
+function renderTutorialGuide() {
+  if (currentLevel !== 1 || gameState !== "playing") return;
+
+  const boxW = 540;
+  const boxH = 44;
+  const boxX = (LOGICAL_WIDTH - boxW) / 2;
+  const boxY = LAYOUT.hudHeight + 12;
+
+  ctx.fillStyle = "rgba(13, 27, 42, 0.78)";
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = "#415a77";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.fillStyle = "#e0e1dd";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const message =
+    tutorialStep === 0
+      ? "Step 1: Click any bell (or press 1-9 / Space) to strike it and hear its tone."
+      : "Step 2: Strike C4 and G4 together to play the C5 Interval and unlock the Acoustic Gate!";
+  ctx.fillText(message, LOGICAL_WIDTH / 2, boxY + boxH / 2);
+}
+
 function renderEndOverlay() {
   if (gameState === "playing") return;
 
@@ -1035,6 +1065,7 @@ function draw() {
   renderCarillonRigs();
   renderRipples();
   renderHUD();
+  renderTutorialGuide();
   renderControlBar();
   renderEndOverlay();
 }
@@ -1093,6 +1124,7 @@ window.addEventListener("mouseup", () => {
 
 function setupLevel(level) {
   currentLevel = level;
+  tutorialStep = 0;
   score = 0;
   hullIntegrity = 3;
   successfulChords = 0;
