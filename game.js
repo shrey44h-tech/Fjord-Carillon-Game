@@ -437,7 +437,18 @@ function update(dt) {
   const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
   const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
 
-  // Moving calving icebergs (disabled in Level 1 Tutorial Room)
+  // Introductory iceberg cycling in Level 1 (non-hazardous); full calving in Level 2+
+  for (const berg of ICEBERGS) {
+    const speedFactor = currentLevel === 1 ? 0.5 : driftMultiplier;
+    berg.x += berg.vx * speedFactor * dt;
+    if (berg.x <= berg.minX || berg.x >= berg.maxX) {
+      berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
+      berg.vx *= -1;
+    }
+    berg.y = berg.baseY + Math.sin(elapsedTime * 1.1 + berg.phase) * 2.5;
+  }
+
+  // Calving ice chunks (Level 2+)
   if (currentLevel > 1) {
     calveTimer -= dt;
     if (calveTimer <= 0 && CALVED_CHUNKS.length < 4) {
@@ -451,15 +462,6 @@ function update(dt) {
         life: 7.0,
       });
       calveTimer = ambientTemp > -4 ? 3.2 : 5.5;
-    }
-
-    for (const berg of ICEBERGS) {
-      berg.x += berg.vx * driftMultiplier * dt;
-      if (berg.x <= berg.minX || berg.x >= berg.maxX) {
-        berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
-        berg.vx *= -1;
-      }
-      berg.y = berg.baseY + Math.sin(elapsedTime * 1.1 + berg.phase) * 2.5;
     }
   }
 
@@ -626,20 +628,21 @@ function renderSnowyMountains() {
 
 function renderGlacierPlatforms() {
   for (const g of GLACIER_PLATFORMS) {
+    const scaledW = g.w * thermalScale;
     // Submerged / cliff face
     const cliffGrad = ctx.createLinearGradient(0, g.y, 0, g.y + g.h);
     cliffGrad.addColorStop(0, "#6fa3c7");
     cliffGrad.addColorStop(1, "#2a5270");
     ctx.fillStyle = cliffGrad;
-    ctx.fillRect(g.x, g.y + 8, g.w, g.h - 8);
+    ctx.fillRect(g.x, g.y + 8, scaledW, g.h - 8);
 
     // Icy top surface
     ctx.fillStyle = "#e3f2fd";
     ctx.beginPath();
     ctx.moveTo(g.x, g.y + 8);
     ctx.lineTo(g.x + 10, g.y);
-    ctx.lineTo(g.x + g.w - 10, g.y);
-    ctx.lineTo(g.x + g.w, g.y + 8);
+    ctx.lineTo(g.x + scaledW - 10, g.y);
+    ctx.lineTo(g.x + scaledW, g.y + 8);
     ctx.closePath();
     ctx.fill();
 
@@ -648,7 +651,7 @@ function renderGlacierPlatforms() {
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(g.x + 10, g.y + 0.5);
-    ctx.lineTo(g.x + g.w - 10, g.y + 0.5);
+    ctx.lineTo(g.x + scaledW - 10, g.y + 0.5);
     ctx.stroke();
   }
 }
