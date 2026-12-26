@@ -46,6 +46,12 @@ const ICEBERGS = [
 
 const CALVED_CHUNKS = [];
 let calveTimer = 4.0;
+const FROST_PARTICLES = Array.from({ length: 28 }, () => ({
+  x: Math.random() * LOGICAL_WIDTH,
+  y: Math.random() * LAYOUT.waterTop,
+  r: 1 + Math.random() * 1.8,
+  speed: 12 + Math.random() * 20,
+}));
 
 const ACOUSTIC_GATES = [
   { x: 252, y: 274, width: 54, height: 64, freqLabel: "C4", active: false, locked: true, openProgress: 0 },
@@ -197,6 +203,12 @@ function playBellTone(note) {
   osc2.stop(now + 0.6);
 }
 
+function playChordAudio(notes) {
+  notes.forEach((note, idx) => {
+    setTimeout(() => playBellTone(note), idx * 70);
+  });
+}
+
 function checkChordCompletion(note, x, y) {
   const target = HARMONIC_CHORDS[currentChordIndex];
   if (recentStrikes.length === 0 && currentLevel > 1) {
@@ -219,6 +231,7 @@ function checkChordCompletion(note, x, y) {
     successfulChords += 1;
     const thermalBonus = ambientTemp < -4 ? 25 : 0;
     score += 50 + thermalBonus;
+    playChordAudio(target.notes);
     floatingFeedbacks.push({
       x: LOGICAL_WIDTH / 2,
       y: LAYOUT.hudHeight + 28,
@@ -504,6 +517,14 @@ function update(dt) {
   elapsedTime += dt;
   updateTemperature(dt);
 
+  const frostSpeed = ambientTemp < -4 ? 1.4 : 0.7;
+  for (const p of FROST_PARTICLES) {
+    p.x -= p.speed * frostSpeed * dt;
+    p.y += 8 * dt;
+    if (p.x < 0) p.x = LOGICAL_WIDTH;
+    if (p.y > LAYOUT.waterTop) p.y = 0;
+  }
+
   const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
   const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
 
@@ -778,6 +799,14 @@ function renderBackground() {
 
   // Glacier platforms separated by narrow channels
   renderGlacierPlatforms();
+
+  // Drifting frost particles
+  ctx.fillStyle = "rgba(227, 242, 253, 0.55)";
+  for (const p of FROST_PARTICLES) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function renderGlacierFloes() {
@@ -845,6 +874,17 @@ function renderIcebergs() {
     }
 
     ctx.restore();
+
+    // Water wake behind moving iceberg
+    if (currentLevel > 1 || Math.abs(berg.vx) > 0) {
+      const wakeDir = berg.vx >= 0 ? -1 : 1;
+      ctx.strokeStyle = "rgba(186, 224, 245, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(berg.x + wakeDir * 14, bobY + 12);
+      ctx.lineTo(berg.x + wakeDir * 32, bobY + 14);
+      ctx.stroke();
+    }
   }
 
   // Calved ice chunks
