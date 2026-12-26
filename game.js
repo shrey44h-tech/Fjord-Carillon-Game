@@ -33,10 +33,11 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-let lastTime = 0;
+let lastTime = null;
+let elapsedTime = 0;
 
 function update(dt) {
-  // Game state updates will go here
+  elapsedTime += dt;
 }
 
 function renderBackground() {
@@ -66,6 +67,20 @@ function renderBackground() {
   water.addColorStop(1, "#0b1320");
   ctx.fillStyle = water;
   ctx.fillRect(0, LAYOUT.waterTop, LOGICAL_WIDTH, LOGICAL_HEIGHT - LAYOUT.waterTop);
+
+  // Subtle animated water ripples
+  ctx.strokeStyle = "rgba(119, 141, 169, 0.18)";
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 5; i++) {
+    const y = LAYOUT.waterTop + 22 + i * 24;
+    const offset = Math.sin(elapsedTime * 1.2 + i * 1.4) * 18;
+    ctx.beginPath();
+    ctx.moveTo(120 + offset + i * 30, y);
+    ctx.lineTo(280 + offset + i * 30, y);
+    ctx.moveTo(540 - offset + i * 20, y + 8);
+    ctx.lineTo(720 - offset + i * 20, y + 8);
+    ctx.stroke();
+  }
 }
 
 function renderHUD() {
@@ -103,7 +118,7 @@ function renderControlBar() {
   ctx.fillText("Carillon Bell Controls", LOGICAL_WIDTH / 2, y + LAYOUT.controlsHeight / 2);
 }
 
-function render() {
+function draw() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   renderBackground();
   renderHUD();
@@ -111,11 +126,14 @@ function render() {
 }
 
 function gameLoop(timestamp) {
+  if (lastTime === null) {
+    lastTime = timestamp;
+  }
   const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
   lastTime = timestamp;
 
   update(dt);
-  render();
+  draw();
 
   requestAnimationFrame(gameLoop);
 }
