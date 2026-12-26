@@ -112,6 +112,8 @@ let ambientTemp = -6.0; // Celsius (-12°C to +4°C)
 let thermalPhase = "Contraction";
 let thermalScale = 1.0;
 let score = 0;
+let hullIntegrity = 3;
+let gameState = "playing"; // "playing" | "victory" | "gameover"
 let successfulChords = 0;
 let incorrectChords = 0;
 let currentChordIndex = 0;
@@ -334,12 +336,16 @@ function resolveRigCollisions(rig, prevX) {
       rig.vy = -65;
       if (berg.hazard) {
         score = Math.max(0, score - 5);
+        hullIntegrity = Math.max(0, hullIntegrity - 1);
         floatingFeedbacks.push({
           x: rig.x,
           y: rig.y - 24,
-          text: "Ice Hazard! -5",
+          text: "Ice Hazard! -1 Hull",
           alpha: 1.0,
         });
+        if (hullIntegrity <= 0) {
+          gameState = "gameover";
+        }
       }
       return;
     }
@@ -403,6 +409,10 @@ function updateGates(dt) {
       gate.openProgress = Math.max(0, gate.openProgress - dt * 1.4);
     }
   }
+
+  if (ACOUSTIC_GATES.every((g) => !g.locked)) {
+    gameState = "victory";
+  }
 }
 
 function updateTemperature(dt) {
@@ -414,6 +424,7 @@ function updateTemperature(dt) {
 }
 
 function update(dt) {
+  if (gameState !== "playing") return;
   elapsedTime += dt;
   updateTemperature(dt);
 
@@ -925,7 +936,7 @@ function renderHUD() {
   ctx.font = "13px system-ui, sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(
-    `Chords: +${successfulChords} / -${incorrectChords}  |  Aligned: ${alignedCount}/${ACOUSTIC_GATES.length}  |  Score: ${score}`,
+    `Hull: ${hullIntegrity}/3  |  Chords: +${successfulChords} / -${incorrectChords}  |  Aligned: ${alignedCount}/${ACOUSTIC_GATES.length}  |  Score: ${score}`,
     LOGICAL_WIDTH - 24,
     LAYOUT.hudHeight / 2
   );
@@ -971,6 +982,36 @@ function renderControlBar() {
   );
 }
 
+function renderEndOverlay() {
+  if (gameState === "playing") return;
+
+  ctx.fillStyle = "rgba(8, 20, 33, 0.78)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  const isVictory = gameState === "victory";
+  ctx.fillStyle = isVictory ? "#52b788" : "#ef476f";
+  ctx.font = "700 34px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    isVictory ? "Fjord Harmonized — Victory!" : "Carillon Shattered — Game Over",
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2 - 28
+  );
+
+  ctx.fillStyle = "#e0e1dd";
+  ctx.font = "16px system-ui, sans-serif";
+  ctx.fillText(
+    `Final Score: ${score}  |  Chords: +${successfulChords} / -${incorrectChords}`,
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2 + 12
+  );
+
+  ctx.fillStyle = "#7ce8ff";
+  ctx.font = "600 15px system-ui, sans-serif";
+  ctx.fillText("Press R to Restart", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 48);
+}
+
 function draw() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   renderBackground();
@@ -981,6 +1022,7 @@ function draw() {
   renderRipples();
   renderHUD();
   renderControlBar();
+  renderEndOverlay();
 }
 
 function gameLoop(timestamp) {
@@ -1034,7 +1076,37 @@ window.addEventListener("mouseup", () => {
   draggedRig = null;
 });
 
+function resetGame() {
+  score = 0;
+  hullIntegrity = 3;
+  successfulChords = 0;
+  incorrectChords = 0;
+  currentChordIndex = 0;
+  recentStrikes = [];
+  CALVED_CHUNKS.length = 0;
+  activeRipples.length = 0;
+  floatingFeedbacks.length = 0;
+  for (const gate of ACOUSTIC_GATES) {
+    gate.locked = true;
+    gate.active = false;
+    gate.openProgress = 0;
+  }
+  const movableRig = CARILLON_RIGS.find((r) => r.movable);
+  if (movableRig) {
+    movableRig.x = 488;
+    movableRig.y = movableRig.baseY;
+    movableRig.vx = 0;
+    movableRig.vy = 0;
+  }
+  gameState = "playing";
+}
+
 window.addEventListener("keydown", (event) => {
+  if (event.code === "KeyR" && gameState !== "playing") {
+    resetGame();
+    return;
+  }
+  if (gameState !== "playing") return;
   keysDown.add(event.code);
   if (event.key >= "1" && event.key <= "9") {
     const idx = Number(event.key) - 1;
