@@ -357,6 +357,35 @@ function resolveRigCollisions(rig, prevX) {
       return;
     }
   }
+
+  // Collide with active calved ice chunks (dynamic route-blocking hazards)
+  for (let i = CALVED_CHUNKS.length - 1; i >= 0; i--) {
+    const chunk = CALVED_CHUNKS[i];
+    const chunkBox = {
+      x: chunk.x - chunk.radius,
+      y: chunk.y - chunk.radius,
+      w: chunk.radius * 2,
+      h: chunk.radius * 2,
+    };
+    if (checkRectCollision(rigBox, chunkBox)) {
+      rig.x = prevX;
+      rig.vx = (rig.x < chunk.x ? -1 : 1) * 80;
+      rig.vy = -50;
+      CALVED_CHUNKS.splice(i, 1);
+      hullIntegrity = Math.max(0, hullIntegrity - 1);
+      score = Math.max(0, score - 5);
+      floatingFeedbacks.push({
+        x: rig.x,
+        y: rig.y - 24,
+        text: "Calved Ice! -1 Hull",
+        alpha: 1.0,
+      });
+      if (hullIntegrity <= 0) {
+        gameState = "gameover";
+      }
+      return;
+    }
+  }
 }
 
 function resolveFloeCollisions(floe, prevX) {
@@ -394,6 +423,35 @@ function resolveFloeCollisions(floe, prevX) {
     if (checkRectCollision(floeBox, getRigBounds(rig))) {
       floe.x = prevX;
       floe.vx *= -1;
+      return;
+    }
+  }
+
+  // Collide with active calved ice chunks (dynamic route-blocking hazards)
+  for (let i = CALVED_CHUNKS.length - 1; i >= 0; i--) {
+    const chunk = CALVED_CHUNKS[i];
+    const chunkBox = {
+      x: chunk.x - chunk.radius,
+      y: chunk.y - chunk.radius,
+      w: chunk.radius * 2,
+      h: chunk.radius * 2,
+    };
+    if (checkRectCollision(rigBox, chunkBox)) {
+      rig.x = prevX;
+      rig.vx = (rig.x < chunk.x ? -1 : 1) * 80;
+      rig.vy = -50;
+      CALVED_CHUNKS.splice(i, 1);
+      hullIntegrity = Math.max(0, hullIntegrity - 1);
+      score = Math.max(0, score - 5);
+      floatingFeedbacks.push({
+        x: rig.x,
+        y: rig.y - 24,
+        text: "Calved Ice! -1 Hull",
+        alpha: 1.0,
+      });
+      if (hullIntegrity <= 0) {
+        gameState = "gameover";
+      }
       return;
     }
   }
