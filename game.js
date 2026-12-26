@@ -53,6 +53,7 @@ const ACOUSTIC_GATES = [
 const GRAVITY = 420;
 const WATER_DRAG = 4.5;
 const RIG_ACCEL = 680;
+const ALIGNMENT_TOLERANCE = 24;
 
 const CARILLON_RIGS = [
   {
@@ -307,6 +308,14 @@ function resolveFloeCollisions(floe, prevX) {
   }
 }
 
+function updateAlignment() {
+  for (const gate of ACOUSTIC_GATES) {
+    gate.aligned = ALL_BELLS.some(
+      (bell) => Math.abs(bell.x - gate.x) <= ALIGNMENT_TOLERANCE
+    );
+  }
+}
+
 function update(dt) {
   elapsedTime += dt;
 
@@ -352,8 +361,14 @@ function update(dt) {
     }
 
     const topY = rig.y - 68;
+    const maxOffset = (rig.bells.length * 26) / 2;
     for (let i = 0; i < rig.bells.length; i++) {
       const bell = rig.bells[i];
+      if (ALL_BELLS[selectedBellIndex] === bell) {
+        if (keysDown.has("KeyQ")) bell.offsetX -= 60 * dt;
+        if (keysDown.has("KeyE")) bell.offsetX += 60 * dt;
+        bell.offsetX = Math.max(-maxOffset, Math.min(maxOffset, bell.offsetX));
+      }
       bell.x = rig.x + bell.offsetX;
       bell.y = topY + 14 + bell.radius * 0.8;
       if (bell.ringTimer > 0) {
@@ -363,6 +378,8 @@ function update(dt) {
       bell.sway = Math.sin(elapsedTime * 1.8 + i * 0.9) * 0.05 + strikeSway;
     }
   }
+
+  updateAlignment();
 
   for (let i = activeRipples.length - 1; i >= 0; i--) {
     const r = activeRipples[i];
@@ -581,7 +598,7 @@ function renderAcousticGates() {
     ctx.fillRect(rightX - 5, topY, 10, gate.height);
 
     // Glowing rune caps
-    const glowColor = gate.active ? "#7ce8ff" : "#5c8aa8";
+    const glowColor = gate.aligned ? "#52b788" : gate.active ? "#7ce8ff" : "#5c8aa8";
     ctx.fillStyle = glowColor;
     ctx.beginPath();
     ctx.arc(leftX, topY, 4, 0, Math.PI * 2);
@@ -589,7 +606,9 @@ function renderAcousticGates() {
     ctx.fill();
 
     // Harmonic resonance arc
-    ctx.strokeStyle = gate.active
+    ctx.strokeStyle = gate.aligned
+      ? "rgba(82, 183, 136, 0.85)"
+      : gate.active
       ? "rgba(124, 232, 255, 0.75)"
       : "rgba(124, 232, 255, 0.25)";
     ctx.lineWidth = gate.active ? 2.5 : 1.5;
@@ -702,10 +721,15 @@ function renderHUD() {
   ctx.textBaseline = "middle";
   ctx.fillText("Fjord Carillon", 24, LAYOUT.hudHeight / 2);
 
+  const alignedCount = ACOUSTIC_GATES.filter((g) => g.aligned).length;
   ctx.fillStyle = "#778da9";
   ctx.font = "14px system-ui, sans-serif";
   ctx.textAlign = "right";
-  ctx.fillText(`Score: ${score}`, LOGICAL_WIDTH - 24, LAYOUT.hudHeight / 2);
+  ctx.fillText(
+    `Aligned: ${alignedCount}/${ACOUSTIC_GATES.length}  |  Score: ${score}`,
+    LOGICAL_WIDTH - 24,
+    LAYOUT.hudHeight / 2
+  );
 }
 
 function renderRipples() {
@@ -742,7 +766,7 @@ function renderControlBar() {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(
-    "Click or 1-9/Space to strike bells | Left/Right to select | Drag floe rig or A/D to move",
+    "1-9/Click: Strike | Left/Right: Select | Q/E: Adjust Bell | A/D or Drag: Move Floe Rig",
     LOGICAL_WIDTH / 2,
     y + LAYOUT.controlsHeight / 2
   );
