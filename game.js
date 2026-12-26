@@ -54,6 +54,7 @@ const CARILLON_RIGS = [
   {
     x: 105,
     y: 318,
+    movable: false,
     bells: [
       { note: "C4", offsetX: -36, radius: 13, sway: 0 },
       { note: "D4", offsetX: -12, radius: 12, sway: 0 },
@@ -62,8 +63,22 @@ const CARILLON_RIGS = [
     ],
   },
   {
+    x: 488,
+    y: 366,
+    baseY: 366,
+    minX: 320,
+    maxX: 650,
+    movable: true,
+    phase: 0.9,
+    bells: [
+      { note: "F4", offsetX: -18, radius: 11, sway: 0 },
+      { note: "B4", offsetX: 18, radius: 10, sway: 0 },
+    ],
+  },
+  {
     x: 862,
     y: 316,
+    movable: false,
     bells: [
       { note: "A4", offsetX: -24, radius: 11, sway: 0 },
       { note: "C5", offsetX: 0, radius: 10, sway: 0 },
@@ -77,14 +92,17 @@ let elapsedTime = 0;
 let score = 0;
 let hoveredBell = null;
 let selectedBellIndex = 0;
+let draggedRig = null;
+let dragOffsetX = 0;
 const activeRipples = [];
+const keysDown = new Set();
 
 const ALL_BELLS = [];
 CARILLON_RIGS.forEach((rig) => {
-  const topY = rig.y - 68;
   rig.bells.forEach((bell) => {
+    bell.rig = rig;
     bell.x = rig.x + bell.offsetX;
-    bell.y = topY + 14 + bell.radius * 0.8;
+    bell.y = rig.y - 68 + 14 + bell.radius * 0.8;
     bell.ringTimer = 0;
     ALL_BELLS.push(bell);
   });
@@ -94,8 +112,10 @@ const NOTE_FREQUENCIES = {
   C4: 261.63,
   D4: 293.66,
   E4: 329.63,
+  F4: 349.23,
   G4: 392.0,
   A4: 440.0,
+  B4: 493.88,
   C5: 523.25,
   D5: 587.33,
 };
@@ -162,11 +182,33 @@ function findBellAt(x, y) {
   return null;
 }
 
+function findMovableRigAt(x, y) {
+  for (const rig of CARILLON_RIGS) {
+    if (!rig.movable) continue;
+    if (Math.abs(x - rig.x) <= 46 && y >= rig.y - 12 && y <= rig.y + 18) {
+      return rig;
+    }
+  }
+  return null;
+}
+
 function update(dt) {
   elapsedTime += dt;
+
   for (const rig of CARILLON_RIGS) {
+    if (rig.movable) {
+      const moveSpeed = 140;
+      if (keysDown.has("KeyA")) rig.x -= moveSpeed * dt;
+      if (keysDown.has("KeyD")) rig.x += moveSpeed * dt;
+      rig.x = Math.max(rig.minX, Math.min(rig.maxX, rig.x));
+      rig.y = rig.baseY + Math.sin(elapsedTime * 1.4 + rig.phase) * 2.5;
+    }
+
+    const topY = rig.y - 68;
     for (let i = 0; i < rig.bells.length; i++) {
       const bell = rig.bells[i];
+      bell.x = rig.x + bell.offsetX;
+      bell.y = topY + 14 + bell.radius * 0.8;
       if (bell.ringTimer > 0) {
         bell.ringTimer = Math.max(0, bell.ringTimer - dt);
       }
@@ -414,6 +456,19 @@ function renderCarillonRigs() {
     const frameHeight = 68;
     const topY = rig.y - frameHeight;
 
+    // Glacier-floe base for movable rigs
+    if (rig.movable) {
+      ctx.fillStyle = "rgba(42, 82, 112, 0.8)";
+      ctx.beginPath();
+      ctx.ellipse(rig.x, rig.y + 6, frameWidth * 0.65, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#d9eefc";
+      ctx.beginPath();
+      ctx.ellipse(rig.x, rig.y + 2, frameWidth * 0.62, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Timber/iron A-frame posts & crossbar
     ctx.strokeStyle = "#4a3b32";
     ctx.lineWidth = 4;
@@ -522,7 +577,7 @@ function renderControlBar() {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(
-    "Click a bell or press 1-7 / Space (Left/Right to select)",
+    "Click or 1-9/Space to strike bells | Left/Right to select | Drag floe rig or A/D to move",
     LOGICAL_WIDTH / 2,
     y + LAYOUT.controlsHeight / 2
   );
@@ -558,8 +613,14 @@ window.addEventListener("resize", resizeCanvas);
 
 canvas.addEventListener("mousemove", (event) => {
   const pt = getCanvasPoint(event);
+  if (draggedRig) {
+    draggedRig.x = Math.max(draggedRig.minX, Math.min(draggedRig.maxX, pt.x - dragOffsetX));
+    canvas.style.cursor = "grabbing";
+    return;
+  }
   hoveredBell = findBellAt(pt.x, pt.y);
-  canvas.style.cursor = hoveredBell ? "pointer" : "default";
+  const hoveredRig = findMovableRigAt(pt.x, pt.y);
+  canvas.style.cursor = hoveredBell ? "pointer" : hoveredRig ? "grab" : "default";
 });
 
 canvas.addEventListener("mousedown", (event) => {
@@ -568,11 +629,23 @@ canvas.addEventListener("mousedown", (event) => {
   if (bell) {
     selectedBellIndex = ALL_BELLS.indexOf(bell);
     ringBell(bell);
+    return;
+  }
+  const rig = findMovableRigAt(pt.x, pt.y);
+  if (rig) {
+    draggedRig = rig;
+    dragOffsetX = pt.x - rig.x;
+    canvas.style.cursor = "grabbing";
   }
 });
 
+window.addEventListener("mouseup", () => {
+  draggedRig = null;
+});
+
 window.addEventListener("keydown", (event) => {
-  if (event.key >= "1" && event.key <= "7") {
+  keysDown.add(event.code);
+  if (event.key >= "1" && event.key <= "9") {
     const idx = Number(event.key) - 1;
     if (ALL_BELLS[idx]) {
       selectedBellIndex = idx;
@@ -586,6 +659,10 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     ringBell(ALL_BELLS[selectedBellIndex]);
   }
+});
+
+window.addEventListener("keyup", (event) => {
+  keysDown.delete(event.code);
 });
 
 requestAnimationFrame(gameLoop);
