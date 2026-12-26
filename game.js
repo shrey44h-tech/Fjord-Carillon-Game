@@ -74,12 +74,113 @@ const CARILLON_RIGS = [
 
 let lastTime = null;
 let elapsedTime = 0;
+let score = 0;
+let hoveredBell = null;
+let selectedBellIndex = 0;
+const activeRipples = [];
+
+const ALL_BELLS = [];
+CARILLON_RIGS.forEach((rig) => {
+  const topY = rig.y - 68;
+  rig.bells.forEach((bell) => {
+    bell.x = rig.x + bell.offsetX;
+    bell.y = topY + 14 + bell.radius * 0.8;
+    bell.ringTimer = 0;
+    ALL_BELLS.push(bell);
+  });
+});
+
+const NOTE_FREQUENCIES = {
+  C4: 261.63,
+  D4: 293.66,
+  E4: 329.63,
+  G4: 392.0,
+  A4: 440.0,
+  C5: 523.25,
+  D5: 587.33,
+};
+
+let audioCtx = null;
+
+function playBellTone(note) {
+  const freq = NOTE_FREQUENCIES[note];
+  if (!freq) return;
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq, now);
+
+  gain.gain.setValueAtTime(0.18, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 1.1);
+}
+
+function ringBell(bell) {
+  if (!bell) return;
+  bell.ringTimer = 0.8;
+  activeRipples.push({ x: bell.x, y: bell.y, radius: bell.radius, alpha: 0.9 });
+  playBellTone(bell.note);
+
+  for (const gate of ACOUSTIC_GATES) {
+    if (gate.freqLabel === bell.note) {
+      gate.active = !gate.active;
+      score += 10;
+    }
+  }
+}
+
+function getCanvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+    y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+  };
+}
+
+function findBellAt(x, y) {
+  for (const bell of ALL_BELLS) {
+    const dx = x - bell.x;
+    const dy = y - bell.y;
+    if (Math.hypot(dx, dy) <= bell.radius + 10) {
+      return bell;
+    }
+  }
+  return null;
+}
 
 function update(dt) {
   elapsedTime += dt;
   for (const rig of CARILLON_RIGS) {
     for (let i = 0; i < rig.bells.length; i++) {
-      rig.bells[i].sway = Math.sin(elapsedTime * 1.8 + i * 0.9) * 0.05;
+      const bell = rig.bells[i];
+      if (bell.ringTimer > 0) {
+        bell.ringTimer = Math.max(0, bell.ringTimer - dt);
+      }
+      const strikeSway = bell.ringTimer > 0 ? Math.sin(elapsedTime * 24) * 0.22 * bell.ringTimer : 0;
+      bell.sway = Math.sin(elapsedTime * 1.8 + i * 0.9) * 0.05 + strikeSway;
+    }
+  }
+
+  for (let i = activeRipples.length - 1; i >= 0; i--) {
+    const r = activeRipples[i];
+    r.radius += 55 * dt;
+    r.alpha -= 1.2 * dt;
+    if (r.alpha <= 0) {
+      activeRipples.splice(i, 1);
     }
   }
 }
@@ -342,7 +443,9 @@ function renderCarillonRigs() {
 
       // Bell body
       const r = bell.radius;
-      ctx.fillStyle = "#d4a373";
+      const isHovered = hoveredBell === bell;
+      const isSelected = ALL_BELLS[selectedBellIndex] === bell;
+      ctx.fillStyle = bell.ringTimer > 0 ? "#f6bd60" : isHovered ? "#e9c46a" : "#d4a373";
       ctx.beginPath();
       ctx.moveTo(-r * 0.55, 12);
       ctx.quadraticCurveTo(-r * 0.65, 12 + r * 0.9, -r, 12 + r * 1.4);
@@ -350,6 +453,12 @@ function renderCarillonRigs() {
       ctx.quadraticCurveTo(r * 0.65, 12 + r * 0.9, r * 0.55, 12);
       ctx.closePath();
       ctx.fill();
+
+      if (isHovered || isSelected) {
+        ctx.strokeStyle = isHovered ? "#7ce8ff" : "rgba(250, 237, 205, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
 
       // Bell rim highlight
       ctx.strokeStyle = "#faedcd";
@@ -383,7 +492,17 @@ function renderHUD() {
   ctx.fillStyle = "#778da9";
   ctx.font = "14px system-ui, sans-serif";
   ctx.textAlign = "right";
-  ctx.fillText("Score: 0", LOGICAL_WIDTH - 24, LAYOUT.hudHeight / 2);
+  ctx.fillText(`Score: ${score}`, LOGICAL_WIDTH - 24, LAYOUT.hudHeight / 2);
+}
+
+function renderRipples() {
+  for (const r of activeRipples) {
+    ctx.strokeStyle = `rgba(124, 232, 255, ${r.alpha})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 }
 
 function renderControlBar() {
@@ -402,7 +521,11 @@ function renderControlBar() {
   ctx.font = "14px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("Carillon Bell Controls", LOGICAL_WIDTH / 2, y + LAYOUT.controlsHeight / 2);
+  ctx.fillText(
+    "Click a bell or press 1-7 / Space (Left/Right to select)",
+    LOGICAL_WIDTH / 2,
+    y + LAYOUT.controlsHeight / 2
+  );
 }
 
 function draw() {
@@ -412,6 +535,7 @@ function draw() {
   renderGlacierFloes();
   renderAcousticGates();
   renderCarillonRigs();
+  renderRipples();
   renderHUD();
   renderControlBar();
 }
@@ -431,4 +555,37 @@ function gameLoop(timestamp) {
 
 resizeCanvas();
 window.addEventListener("resize", resizeCanvas);
+
+canvas.addEventListener("mousemove", (event) => {
+  const pt = getCanvasPoint(event);
+  hoveredBell = findBellAt(pt.x, pt.y);
+  canvas.style.cursor = hoveredBell ? "pointer" : "default";
+});
+
+canvas.addEventListener("mousedown", (event) => {
+  const pt = getCanvasPoint(event);
+  const bell = findBellAt(pt.x, pt.y);
+  if (bell) {
+    selectedBellIndex = ALL_BELLS.indexOf(bell);
+    ringBell(bell);
+  }
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.key >= "1" && event.key <= "7") {
+    const idx = Number(event.key) - 1;
+    if (ALL_BELLS[idx]) {
+      selectedBellIndex = idx;
+      ringBell(ALL_BELLS[idx]);
+    }
+  } else if (event.key === "ArrowRight") {
+    selectedBellIndex = (selectedBellIndex + 1) % ALL_BELLS.length;
+  } else if (event.key === "ArrowLeft") {
+    selectedBellIndex = (selectedBellIndex - 1 + ALL_BELLS.length) % ALL_BELLS.length;
+  } else if (event.code === "Space") {
+    event.preventDefault();
+    ringBell(ALL_BELLS[selectedBellIndex]);
+  }
+});
+
 requestAnimationFrame(gameLoop);
