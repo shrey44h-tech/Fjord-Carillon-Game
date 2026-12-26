@@ -50,6 +50,10 @@ const ACOUSTIC_GATES = [
   { x: 726, y: 272, width: 54, height: 64, freqLabel: "G4", active: false },
 ];
 
+const GRAVITY = 420;
+const WATER_DRAG = 4.5;
+const RIG_ACCEL = 680;
+
 const CARILLON_RIGS = [
   {
     x: 105,
@@ -66,8 +70,12 @@ const CARILLON_RIGS = [
     x: 488,
     y: 366,
     baseY: 366,
-    minX: 320,
-    maxX: 650,
+    vx: 0,
+    vy: 0,
+    width: 76,
+    height: 22,
+    minX: 250,
+    maxX: 730,
     movable: true,
     phase: 0.9,
     bells: [
@@ -192,16 +200,80 @@ function findMovableRigAt(x, y) {
   return null;
 }
 
+function checkRectCollision(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function getRigBounds(rig) {
+  const halfW = (rig.width || 76) / 2;
+  return {
+    x: rig.x - halfW,
+    y: rig.y - 8,
+    w: halfW * 2,
+    h: rig.height || 22,
+  };
+}
+
+function resolveRigCollisions(rig, prevX) {
+  const rigBox = getRigBounds(rig);
+
+  // Collide with glacier platforms
+  for (const platform of GLACIER_PLATFORMS) {
+    if (checkRectCollision(rigBox, platform)) {
+      rig.x = prevX;
+      rig.vx *= -0.25;
+      return;
+    }
+  }
+
+  // Collide with icebergs
+  for (const berg of ICEBERGS) {
+    const bergBox = {
+      x: berg.x - 20 * berg.scale,
+      y: berg.y - 16 * berg.scale,
+      w: 40 * berg.scale,
+      h: 36 * berg.scale,
+    };
+    if (checkRectCollision(rigBox, bergBox)) {
+      rig.x = prevX;
+      rig.vx *= -0.35;
+      return;
+    }
+  }
+}
+
 function update(dt) {
   elapsedTime += dt;
 
   for (const rig of CARILLON_RIGS) {
     if (rig.movable) {
-      const moveSpeed = 140;
-      if (keysDown.has("KeyA")) rig.x -= moveSpeed * dt;
-      if (keysDown.has("KeyD")) rig.x += moveSpeed * dt;
+      const prevX = rig.x;
+
+      // Horizontal acceleration & water friction
+      if (keysDown.has("KeyA")) rig.vx -= RIG_ACCEL * dt;
+      if (keysDown.has("KeyD")) rig.vx += RIG_ACCEL * dt;
+      rig.vx *= Math.max(0, 1 - WATER_DRAG * dt);
+      if (Math.abs(rig.vx) < 0.5) rig.vx = 0;
+
+      rig.x += rig.vx * dt;
       rig.x = Math.max(rig.minX, Math.min(rig.maxX, rig.x));
-      rig.y = rig.baseY + Math.sin(elapsedTime * 1.4 + rig.phase) * 2.5;
+
+      // Gravity & buoyancy vertical physics
+      const targetY = rig.baseY + Math.sin(elapsedTime * 1.4 + rig.phase) * 2.5;
+      rig.vy += GRAVITY * dt;
+      if (rig.y > targetY) {
+        const depth = rig.y - targetY;
+        rig.vy -= (GRAVITY + depth * 28) * dt;
+      }
+      rig.vy *= Math.max(0, 1 - WATER_DRAG * dt);
+      rig.y += rig.vy * dt;
+
+      resolveRigCollisions(rig, prevX);
     }
 
     const topY = rig.y - 68;
