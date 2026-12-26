@@ -34,9 +34,9 @@ function resizeCanvas() {
 }
 
 const GLACIER_FLOES = [
-  { x: 245, y: 365, w: 42, h: 12, phase: 0.2 },
-  { x: 472, y: 382, w: 48, h: 14, phase: 1.7 },
-  { x: 718, y: 368, w: 40, h: 11, phase: 3.1 },
+  { x: 245, y: 365, baseY: 365, w: 42, h: 12, vx: 14, vy: 0, minX: 215, maxX: 290, phase: 0.2 },
+  { x: 472, y: 382, baseY: 382, w: 48, h: 14, vx: -16, vy: 0, minX: 455, maxX: 520, phase: 1.7 },
+  { x: 718, y: 368, baseY: 368, w: 40, h: 11, vx: 12, vy: 0, minX: 695, maxX: 760, phase: 3.1 },
 ];
 
 const ICEBERGS = [
@@ -247,8 +247,63 @@ function resolveRigCollisions(rig, prevX) {
   }
 }
 
+function resolveFloeCollisions(floe, prevX) {
+  const floeBox = {
+    x: floe.x - floe.w * 0.5,
+    y: floe.y - floe.h * 0.5,
+    w: floe.w,
+    h: floe.h,
+  };
+
+  for (const platform of GLACIER_PLATFORMS) {
+    if (checkRectCollision(floeBox, platform)) {
+      floe.x = prevX;
+      floe.vx *= -1;
+      return;
+    }
+  }
+
+  for (const berg of ICEBERGS) {
+    const bergBox = {
+      x: berg.x - 20 * berg.scale,
+      y: berg.y - 16 * berg.scale,
+      w: 40 * berg.scale,
+      h: 36 * berg.scale,
+    };
+    if (checkRectCollision(floeBox, bergBox)) {
+      floe.x = prevX;
+      floe.vx *= -1;
+      return;
+    }
+  }
+
+  for (const rig of CARILLON_RIGS) {
+    if (!rig.movable) continue;
+    if (checkRectCollision(floeBox, getRigBounds(rig))) {
+      floe.x = prevX;
+      floe.vx *= -1;
+      return;
+    }
+  }
+}
+
 function update(dt) {
   elapsedTime += dt;
+
+  // Floating & drifting physics for channel glacier floes
+  for (const floe of GLACIER_FLOES) {
+    const prevX = floe.x;
+    floe.x += floe.vx * dt;
+    if (floe.x <= floe.minX || floe.x >= floe.maxX) {
+      floe.x = Math.max(floe.minX, Math.min(floe.maxX, floe.x));
+      floe.vx *= -1;
+    }
+    const targetY = floe.baseY + Math.sin(elapsedTime * 1.5 + floe.phase) * 2;
+    floe.vy += (targetY - floe.y) * 18 * dt;
+    floe.vy *= Math.max(0, 1 - WATER_DRAG * dt);
+    floe.y += floe.vy * dt;
+    resolveFloeCollisions(floe, prevX);
+  }
 
   for (const rig of CARILLON_RIGS) {
     if (rig.movable) {
@@ -686,7 +741,10 @@ window.addEventListener("resize", resizeCanvas);
 canvas.addEventListener("mousemove", (event) => {
   const pt = getCanvasPoint(event);
   if (draggedRig) {
+    const prevX = draggedRig.x;
     draggedRig.x = Math.max(draggedRig.minX, Math.min(draggedRig.maxX, pt.x - dragOffsetX));
+    draggedRig.vx = 0;
+    resolveRigCollisions(draggedRig, prevX);
     canvas.style.cursor = "grabbing";
     return;
   }
