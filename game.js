@@ -122,6 +122,8 @@ let successfulChords = 0;
 let incorrectChords = 0;
 let currentChordIndex = 0;
 let recentStrikes = [];
+let chordTimer = 0;
+const CHORD_TIME_LIMIT = 6.0;
 let hoveredBell = null;
 let selectedBellIndex = 0;
 let draggedRig = null;
@@ -197,12 +199,16 @@ function playBellTone(note) {
 
 function checkChordCompletion(note, x, y) {
   const target = HARMONIC_CHORDS[currentChordIndex];
+  if (recentStrikes.length === 0 && currentLevel > 1) {
+    chordTimer = CHORD_TIME_LIMIT;
+  }
   recentStrikes.push(note);
 
   if (recentStrikes.length < target.notes.length) {
     return;
   }
 
+  chordTimer = 0;
   const targetSet = new Set(target.notes);
   const strikeSet = new Set(recentStrikes);
   const isMatch =
@@ -211,11 +217,12 @@ function checkChordCompletion(note, x, y) {
 
   if (isMatch) {
     successfulChords += 1;
-    score += 50;
+    const thermalBonus = ambientTemp < -4 ? 25 : 0;
+    score += 50 + thermalBonus;
     floatingFeedbacks.push({
       x: LOGICAL_WIDTH / 2,
       y: LAYOUT.hudHeight + 28,
-      text: `${target.name} +50`,
+      text: thermalBonus > 0 ? `${target.name} +50 (Thermal +25)` : `${target.name} +50`,
       alpha: 1.3,
     });
 
@@ -389,11 +396,13 @@ function resolveRigCollisions(rig, prevX) {
 }
 
 function resolveFloeCollisions(floe, prevX) {
+  const scaledW = floe.w * thermalScale;
+  const scaledH = floe.h * thermalScale;
   const floeBox = {
-    x: floe.x - floe.w * 0.5,
-    y: floe.y - floe.h * 0.5,
-    w: floe.w,
-    h: floe.h,
+    x: floe.x - scaledW * 0.5,
+    y: floe.y - scaledH * 0.5,
+    w: scaledW,
+    h: scaledH,
   };
 
   for (const platform of GLACIER_PLATFORMS) {
@@ -607,6 +616,20 @@ function update(dt) {
 
   updateAlignment();
   updateGates(dt);
+
+  if (currentLevel > 1 && recentStrikes.length > 0 && chordTimer > 0) {
+    chordTimer -= dt;
+    if (chordTimer <= 0) {
+      recentStrikes = [];
+      chordTimer = 0;
+      floatingFeedbacks.push({
+        x: LOGICAL_WIDTH / 2,
+        y: LAYOUT.hudHeight + 28,
+        text: "Chord Timed Out!",
+        alpha: 1.0,
+      });
+    }
+  }
 
   for (let i = activeRipples.length - 1; i >= 0; i--) {
     const r = activeRipples[i];
@@ -1002,11 +1025,15 @@ function renderHUD() {
   );
 
   const target = HARMONIC_CHORDS[currentChordIndex];
+  const timerSuffix =
+    currentLevel > 1 && recentStrikes.length > 0
+      ? `  [${chordTimer.toFixed(1)}s]`
+      : "";
   ctx.fillStyle = "#ffd166";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
-    `Target Chord: ${target.name} (${target.notes.join(" - ")})`,
+    `Target Chord: ${target.name} (${target.notes.join(" - ")})${timerSuffix}`,
     LOGICAL_WIDTH / 2,
     LAYOUT.hudHeight / 2
   );
