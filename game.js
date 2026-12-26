@@ -40,9 +40,12 @@ const GLACIER_FLOES = [
 ];
 
 const ICEBERGS = [
-  { x: 252, y: 318, scale: 0.85, phase: 0.5 },
-  { x: 726, y: 314, scale: 1.0, phase: 2.2 },
+  { x: 252, y: 318, baseY: 318, vx: 9, minX: 220, maxX: 285, scale: 0.85, phase: 0.5, hazard: true },
+  { x: 726, y: 314, baseY: 314, vx: -11, minX: 695, maxX: 758, scale: 1.0, phase: 2.2, hazard: true },
 ];
+
+const CALVED_CHUNKS = [];
+let calveTimer = 4.0;
 
 const ACOUSTIC_GATES = [
   { x: 252, y: 274, width: 54, height: 64, freqLabel: "C4", active: false, locked: true, openProgress: 0 },
@@ -317,7 +320,7 @@ function resolveRigCollisions(rig, prevX) {
     }
   }
 
-  // Collide with icebergs
+  // Collide with icebergs (dangerous route-blocking obstacles)
   for (const berg of ICEBERGS) {
     const bergBox = {
       x: berg.x - 20 * berg.scale,
@@ -327,7 +330,17 @@ function resolveRigCollisions(rig, prevX) {
     };
     if (checkRectCollision(rigBox, bergBox)) {
       rig.x = prevX;
-      rig.vx *= -0.35;
+      rig.vx = (rig.x < berg.x ? -1 : 1) * 95;
+      rig.vy = -65;
+      if (berg.hazard) {
+        score = Math.max(0, score - 5);
+        floatingFeedbacks.push({
+          x: rig.x,
+          y: rig.y - 24,
+          text: "Ice Hazard! -5",
+          alpha: 1.0,
+        });
+      }
       return;
     }
   }
@@ -406,6 +419,45 @@ function update(dt) {
 
   const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
   const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
+
+  // Moving calving icebergs
+  calveTimer -= dt;
+  if (calveTimer <= 0 && CALVED_CHUNKS.length < 4) {
+    const sourceBerg = ICEBERGS[Math.floor(Math.random() * ICEBERGS.length)];
+    CALVED_CHUNKS.push({
+      x: sourceBerg.x,
+      y: sourceBerg.y + 12,
+      vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 14),
+      vy: 30,
+      radius: 7 + Math.random() * 4,
+      life: 7.0,
+    });
+    calveTimer = ambientTemp > -4 ? 3.2 : 5.5;
+  }
+
+  for (const berg of ICEBERGS) {
+    berg.x += berg.vx * driftMultiplier * dt;
+    if (berg.x <= berg.minX || berg.x >= berg.maxX) {
+      berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
+      berg.vx *= -1;
+    }
+    berg.y = berg.baseY + Math.sin(elapsedTime * 1.1 + berg.phase) * 2.5;
+  }
+
+  for (let i = CALVED_CHUNKS.length - 1; i >= 0; i--) {
+    const chunk = CALVED_CHUNKS[i];
+    chunk.x += chunk.vx * dt;
+    chunk.vy += GRAVITY * 0.25 * dt;
+    if (chunk.y > LAYOUT.waterTop + 24) {
+      chunk.y = LAYOUT.waterTop + 24;
+      chunk.vy *= -0.3;
+    }
+    chunk.y += chunk.vy * dt;
+    chunk.life -= dt;
+    if (chunk.life <= 0 || chunk.x < 180 || chunk.x > 780) {
+      CALVED_CHUNKS.splice(i, 1);
+    }
+  }
 
   // Floating & drifting physics for channel glacier floes
   for (const floe of GLACIER_FLOES) {
@@ -672,7 +724,25 @@ function renderIcebergs() {
     ctx.closePath();
     ctx.fill();
 
+    if (berg.hazard) {
+      ctx.strokeStyle = "rgba(239, 71, 111, 0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-20, 10);
+      ctx.lineTo(-4, -22);
+      ctx.lineTo(22, 10);
+      ctx.stroke();
+    }
+
     ctx.restore();
+  }
+
+  // Calved ice chunks
+  for (const chunk of CALVED_CHUNKS) {
+    ctx.fillStyle = "rgba(217, 238, 252, 0.85)";
+    ctx.beginPath();
+    ctx.arc(chunk.x, chunk.y, chunk.radius, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
