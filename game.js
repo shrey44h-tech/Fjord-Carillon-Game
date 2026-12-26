@@ -400,9 +400,10 @@ function resolveFloeCollisions(floe, prevX) {
 }
 
 function updateAlignment() {
+  const tolerance = currentLevel > 1 ? 18 : ALIGNMENT_TOLERANCE;
   for (const gate of ACOUSTIC_GATES) {
     gate.aligned = ALL_BELLS.some(
-      (bell) => Math.abs(bell.x - gate.x) <= ALIGNMENT_TOLERANCE
+      (bell) => Math.abs(bell.x - gate.x) <= tolerance
     );
   }
 }
@@ -485,7 +486,8 @@ function update(dt) {
   // Floating & drifting physics for channel glacier floes
   for (const floe of GLACIER_FLOES) {
     const prevX = floe.x;
-    floe.x += floe.vx * driftMultiplier * dt;
+    const surge = currentLevel > 1 ? 1 + 0.35 * Math.sin(elapsedTime * 1.3 + floe.phase) : 1;
+    floe.x += floe.vx * driftMultiplier * surge * dt;
     if (floe.x <= floe.minX || floe.x >= floe.maxX) {
       floe.x = Math.max(floe.minX, Math.min(floe.maxX, floe.x));
       floe.vx *= -1;
@@ -501,7 +503,10 @@ function update(dt) {
     if (rig.movable) {
       const prevX = rig.x;
 
-      // Horizontal acceleration & temperature-adjusted water friction
+      // Horizontal acceleration, fjord current push (Level 2), & water friction
+      if (currentLevel > 1 && !draggedRig) {
+        rig.vx += Math.sin(elapsedTime * 0.9) * 55 * dt;
+      }
       if (keysDown.has("KeyA")) rig.vx -= RIG_ACCEL * dt;
       if (keysDown.has("KeyD")) rig.vx += RIG_ACCEL * dt;
       rig.vx *= Math.max(0, 1 - effectiveDrag * dt);
@@ -1157,6 +1162,8 @@ function setupLevel(level) {
     movableRig.y = movableRig.baseY;
     movableRig.vx = 0;
     movableRig.vy = 0;
+    movableRig.minX = level > 1 ? 275 : 250;
+    movableRig.maxX = level > 1 ? 705 : 730;
   }
   gameState = "playing";
 }
