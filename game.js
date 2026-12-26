@@ -96,9 +96,20 @@ const CARILLON_RIGS = [
   },
 ];
 
+const HARMONIC_CHORDS = [
+  { name: "C Major", notes: ["C4", "E4", "G4"] },
+  { name: "D Minor", notes: ["D4", "F4", "A4"] },
+  { name: "G Major", notes: ["G4", "B4", "D5"] },
+  { name: "C5 Triad", notes: ["C4", "G4", "C5"] },
+];
+
 let lastTime = null;
 let elapsedTime = 0;
 let score = 0;
+let successfulChords = 0;
+let incorrectChords = 0;
+let currentChordIndex = 0;
+let recentStrikes = [];
 let hoveredBell = null;
 let selectedBellIndex = 0;
 let draggedRig = null;
@@ -172,6 +183,43 @@ function playBellTone(note) {
   osc2.stop(now + 0.6);
 }
 
+function checkChordCompletion(note, x, y) {
+  const target = HARMONIC_CHORDS[currentChordIndex];
+  recentStrikes.push(note);
+
+  if (recentStrikes.length < target.notes.length) {
+    return;
+  }
+
+  const targetSet = new Set(target.notes);
+  const strikeSet = new Set(recentStrikes);
+  const isMatch =
+    strikeSet.size === targetSet.size &&
+    [...targetSet].every((n) => strikeSet.has(n));
+
+  if (isMatch) {
+    successfulChords += 1;
+    score += 50;
+    floatingFeedbacks.push({
+      x: LOGICAL_WIDTH / 2,
+      y: LAYOUT.hudHeight + 28,
+      text: `${target.name} +50`,
+      alpha: 1.3,
+    });
+    currentChordIndex = (currentChordIndex + 1) % HARMONIC_CHORDS.length;
+  } else {
+    incorrectChords += 1;
+    floatingFeedbacks.push({
+      x,
+      y: y - 28,
+      text: "Dissonant",
+      alpha: 1.0,
+    });
+  }
+
+  recentStrikes = [];
+}
+
 function ringBell(bell) {
   if (!bell) return;
   bell.ringTimer = 0.85;
@@ -183,6 +231,7 @@ function ringBell(bell) {
     alpha: 1.0,
   });
   playBellTone(bell.note);
+  checkChordCompletion(bell.note, bell.x, bell.y);
 
   for (const gate of ACOUSTIC_GATES) {
     if (gate.freqLabel === bell.note) {
@@ -721,12 +770,22 @@ function renderHUD() {
   ctx.textBaseline = "middle";
   ctx.fillText("Fjord Carillon", 24, LAYOUT.hudHeight / 2);
 
+  const target = HARMONIC_CHORDS[currentChordIndex];
+  ctx.fillStyle = "#ffd166";
+  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    `Target Chord: ${target.name} (${target.notes.join(" - ")})`,
+    LOGICAL_WIDTH / 2,
+    LAYOUT.hudHeight / 2
+  );
+
   const alignedCount = ACOUSTIC_GATES.filter((g) => g.aligned).length;
   ctx.fillStyle = "#778da9";
-  ctx.font = "14px system-ui, sans-serif";
+  ctx.font = "13px system-ui, sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(
-    `Aligned: ${alignedCount}/${ACOUSTIC_GATES.length}  |  Score: ${score}`,
+    `Chords: +${successfulChords} / -${incorrectChords}  |  Aligned: ${alignedCount}/${ACOUSTIC_GATES.length}  |  Score: ${score}`,
     LOGICAL_WIDTH - 24,
     LAYOUT.hudHeight / 2
   );
