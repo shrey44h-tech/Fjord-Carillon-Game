@@ -105,6 +105,9 @@ const HARMONIC_CHORDS = [
 
 let lastTime = null;
 let elapsedTime = 0;
+let ambientTemp = -6.0; // Celsius (-12°C to +4°C)
+let thermalPhase = "Contraction";
+let thermalScale = 1.0;
 let score = 0;
 let successfulChords = 0;
 let incorrectChords = 0;
@@ -389,20 +392,32 @@ function updateGates(dt) {
   }
 }
 
+function updateTemperature(dt) {
+  // Smooth ambient temperature cycle (-12°C to +4°C)
+  ambientTemp = -4 + Math.sin(elapsedTime * 0.25) * 8;
+  thermalPhase = ambientTemp < -4 ? "Contraction" : "Expansion";
+  // Ice expands slightly when warmer, contracts when colder
+  thermalScale = 1 + (ambientTemp + 4) * 0.008;
+}
+
 function update(dt) {
   elapsedTime += dt;
+  updateTemperature(dt);
+
+  const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
+  const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
 
   // Floating & drifting physics for channel glacier floes
   for (const floe of GLACIER_FLOES) {
     const prevX = floe.x;
-    floe.x += floe.vx * dt;
+    floe.x += floe.vx * driftMultiplier * dt;
     if (floe.x <= floe.minX || floe.x >= floe.maxX) {
       floe.x = Math.max(floe.minX, Math.min(floe.maxX, floe.x));
       floe.vx *= -1;
     }
     const targetY = floe.baseY + Math.sin(elapsedTime * 1.5 + floe.phase) * 2;
     floe.vy += (targetY - floe.y) * 18 * dt;
-    floe.vy *= Math.max(0, 1 - WATER_DRAG * dt);
+    floe.vy *= Math.max(0, 1 - effectiveDrag * dt);
     floe.y += floe.vy * dt;
     resolveFloeCollisions(floe, prevX);
   }
@@ -411,10 +426,10 @@ function update(dt) {
     if (rig.movable) {
       const prevX = rig.x;
 
-      // Horizontal acceleration & water friction
+      // Horizontal acceleration & temperature-adjusted water friction
       if (keysDown.has("KeyA")) rig.vx -= RIG_ACCEL * dt;
       if (keysDown.has("KeyD")) rig.vx += RIG_ACCEL * dt;
-      rig.vx *= Math.max(0, 1 - WATER_DRAG * dt);
+      rig.vx *= Math.max(0, 1 - effectiveDrag * dt);
       if (Math.abs(rig.vx) < 0.5) rig.vx = 0;
 
       rig.x += rig.vx * dt;
@@ -427,7 +442,7 @@ function update(dt) {
         const depth = rig.y - targetY;
         rig.vy -= (GRAVITY + depth * 28) * dt;
       }
-      rig.vy *= Math.max(0, 1 - WATER_DRAG * dt);
+      rig.vy *= Math.max(0, 1 - effectiveDrag * dt);
       rig.y += rig.vy * dt;
 
       resolveRigCollisions(rig, prevX);
@@ -606,16 +621,18 @@ function renderBackground() {
 function renderGlacierFloes() {
   for (const floe of GLACIER_FLOES) {
     const bobY = floe.y + Math.sin(elapsedTime * 1.5 + floe.phase) * 2;
+    const scaledW = floe.w * thermalScale;
+    const scaledH = floe.h * thermalScale;
     // Submerged shadow
     ctx.fillStyle = "rgba(42, 82, 112, 0.75)";
     ctx.beginPath();
-    ctx.ellipse(floe.x, bobY + 4, floe.w * 0.52, floe.h * 0.45, 0, 0, Math.PI * 2);
+    ctx.ellipse(floe.x, bobY + 4, scaledW * 0.52, scaledH * 0.45, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Icy top
     ctx.fillStyle = "#d9eefc";
     ctx.beginPath();
-    ctx.ellipse(floe.x, bobY, floe.w * 0.5, floe.h * 0.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(floe.x, bobY, scaledW * 0.5, scaledH * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -813,7 +830,15 @@ function renderHUD() {
   ctx.font = "600 20px system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText("Fjord Carillon", 24, LAYOUT.hudHeight / 2);
+  ctx.fillText("Fjord Carillon", 24, LAYOUT.hudHeight / 2 - 8);
+
+  ctx.fillStyle = ambientTemp < -4 ? "#7ce8ff" : "#ffb74d";
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.fillText(
+    `${ambientTemp.toFixed(1)}°C (${thermalPhase})`,
+    24,
+    LAYOUT.hudHeight / 2 + 12
+  );
 
   const target = HARMONIC_CHORDS[currentChordIndex];
   ctx.fillStyle = "#ffd166";
