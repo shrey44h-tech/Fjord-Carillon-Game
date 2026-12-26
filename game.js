@@ -100,11 +100,13 @@ const CARILLON_RIGS = [
 ];
 
 const HARMONIC_CHORDS = [
+  { name: "C5 Interval", notes: ["C4", "G4"] },
   { name: "C Major", notes: ["C4", "E4", "G4"] },
   { name: "D Minor", notes: ["D4", "F4", "A4"] },
   { name: "G Major", notes: ["G4", "B4", "D5"] },
-  { name: "C5 Triad", notes: ["C4", "G4", "C5"] },
 ];
+
+let currentLevel = 1; // 1 = Controlled Tutorial Room, 2 = Glacial Channels
 
 let lastTime = null;
 let elapsedTime = 0;
@@ -431,28 +433,30 @@ function update(dt) {
   const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
   const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
 
-  // Moving calving icebergs
-  calveTimer -= dt;
-  if (calveTimer <= 0 && CALVED_CHUNKS.length < 4) {
-    const sourceBerg = ICEBERGS[Math.floor(Math.random() * ICEBERGS.length)];
-    CALVED_CHUNKS.push({
-      x: sourceBerg.x,
-      y: sourceBerg.y + 12,
-      vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 14),
-      vy: 30,
-      radius: 7 + Math.random() * 4,
-      life: 7.0,
-    });
-    calveTimer = ambientTemp > -4 ? 3.2 : 5.5;
-  }
-
-  for (const berg of ICEBERGS) {
-    berg.x += berg.vx * driftMultiplier * dt;
-    if (berg.x <= berg.minX || berg.x >= berg.maxX) {
-      berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
-      berg.vx *= -1;
+  // Moving calving icebergs (disabled in Level 1 Tutorial Room)
+  if (currentLevel > 1) {
+    calveTimer -= dt;
+    if (calveTimer <= 0 && CALVED_CHUNKS.length < 4) {
+      const sourceBerg = ICEBERGS[Math.floor(Math.random() * ICEBERGS.length)];
+      CALVED_CHUNKS.push({
+        x: sourceBerg.x,
+        y: sourceBerg.y + 12,
+        vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 14),
+        vy: 30,
+        radius: 7 + Math.random() * 4,
+        life: 7.0,
+      });
+      calveTimer = ambientTemp > -4 ? 3.2 : 5.5;
     }
-    berg.y = berg.baseY + Math.sin(elapsedTime * 1.1 + berg.phase) * 2.5;
+
+    for (const berg of ICEBERGS) {
+      berg.x += berg.vx * driftMultiplier * dt;
+      if (berg.x <= berg.minX || berg.x >= berg.maxX) {
+        berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
+        berg.vx *= -1;
+      }
+      berg.y = berg.baseY + Math.sin(elapsedTime * 1.1 + berg.phase) * 2.5;
+    }
   }
 
   for (let i = CALVED_CHUNKS.length - 1; i >= 0; i--) {
@@ -911,7 +915,11 @@ function renderHUD() {
   ctx.font = "600 20px system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText("Fjord Carillon", 24, LAYOUT.hudHeight / 2 - 8);
+  ctx.fillText(
+    currentLevel === 1 ? "Fjord Carillon — Tutorial" : "Fjord Carillon",
+    24,
+    LAYOUT.hudHeight / 2 - 8
+  );
 
   ctx.fillStyle = ambientTemp < -4 ? "#7ce8ff" : "#ffb74d";
   ctx.font = "12px system-ui, sans-serif";
@@ -1009,7 +1017,13 @@ function renderEndOverlay() {
 
   ctx.fillStyle = "#7ce8ff";
   ctx.font = "600 15px system-ui, sans-serif";
-  ctx.fillText("Press R to Restart", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 48);
+  ctx.fillText(
+    isVictory && currentLevel === 1
+      ? "Press N for Level 2 (Glacial Channels) or R to Replay"
+      : "Press R to Restart",
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2 + 48
+  );
 }
 
 function draw() {
@@ -1039,6 +1053,7 @@ function gameLoop(timestamp) {
 }
 
 resizeCanvas();
+setupLevel(1);
 window.addEventListener("resize", resizeCanvas);
 
 canvas.addEventListener("mousemove", (event) => {
@@ -1076,21 +1091,29 @@ window.addEventListener("mouseup", () => {
   draggedRig = null;
 });
 
-function resetGame() {
+function setupLevel(level) {
+  currentLevel = level;
   score = 0;
   hullIntegrity = 3;
   successfulChords = 0;
   incorrectChords = 0;
-  currentChordIndex = 0;
+  currentChordIndex = level === 1 ? 0 : 1;
   recentStrikes = [];
   CALVED_CHUNKS.length = 0;
   activeRipples.length = 0;
   floatingFeedbacks.length = 0;
-  for (const gate of ACOUSTIC_GATES) {
-    gate.locked = true;
-    gate.active = false;
-    gate.openProgress = 0;
-  }
+
+  ACOUSTIC_GATES.forEach((gate, idx) => {
+    // Tutorial room has only 1 locked gate (index 1); Level 2 locks all 3
+    gate.locked = level === 1 ? idx === 1 : true;
+    gate.active = !gate.locked;
+    gate.openProgress = gate.locked ? 0 : 1;
+  });
+
+  ICEBERGS.forEach((berg) => {
+    berg.hazard = level > 1;
+  });
+
   const movableRig = CARILLON_RIGS.find((r) => r.movable);
   if (movableRig) {
     movableRig.x = 488;
@@ -1101,9 +1124,17 @@ function resetGame() {
   gameState = "playing";
 }
 
+function resetGame() {
+  setupLevel(currentLevel);
+}
+
 window.addEventListener("keydown", (event) => {
   if (event.code === "KeyR" && gameState !== "playing") {
     resetGame();
+    return;
+  }
+  if (event.code === "KeyN" && gameState === "victory" && currentLevel === 1) {
+    setupLevel(2);
     return;
   }
   if (gameState !== "playing") return;
