@@ -123,7 +123,7 @@ let thermalPhase = "Contraction";
 let thermalScale = 1.0;
 let score = 0;
 let hullIntegrity = 3;
-let gameState = "playing"; // "playing" | "victory" | "gameover"
+let gameState = "menu"; // "menu" | "playing" | "paused" | "victory" | "gameover"
 let successfulChords = 0;
 let incorrectChords = 0;
 let currentChordIndex = 0;
@@ -1163,8 +1163,60 @@ function renderTutorialGuide() {
   ctx.fillText(message, LOGICAL_WIDTH / 2, boxY + boxH / 2);
 }
 
+const MENU_BUTTONS = [
+  { label: "Level 1: Tutorial Fjord", level: 1, x: LOGICAL_WIDTH / 2 - 140, y: 245, w: 280, h: 44 },
+  { label: "Level 2: Glacial Channels", level: 2, x: LOGICAL_WIDTH / 2 - 140, y: 305, w: 280, h: 44 },
+];
+
+function renderMenuOverlay() {
+  if (gameState !== "menu") return;
+
+  ctx.fillStyle = "rgba(8, 20, 33, 0.84)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.fillStyle = "#e0e1dd";
+  ctx.font = "700 38px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Fjord Carillon", LOGICAL_WIDTH / 2, 145);
+
+  ctx.fillStyle = "#7ce8ff";
+  ctx.font = "15px system-ui, sans-serif";
+  ctx.fillText("Select a level to begin (or press 1 / 2)", LOGICAL_WIDTH / 2, 190);
+
+  for (const btn of MENU_BUTTONS) {
+    ctx.fillStyle = "#1b334b";
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeStyle = "#7ce8ff";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+
+    ctx.fillStyle = "#e0e1dd";
+    ctx.font = "600 15px system-ui, sans-serif";
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+  }
+}
+
+function renderPauseOverlay() {
+  if (gameState !== "paused") return;
+
+  ctx.fillStyle = "rgba(8, 20, 33, 0.78)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.fillStyle = "#ffd166";
+  ctx.font = "700 34px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Paused", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 36);
+
+  ctx.fillStyle = "#e0e1dd";
+  ctx.font = "15px system-ui, sans-serif";
+  ctx.fillText("Press P or Esc to Resume", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 8);
+  ctx.fillText("Press R to Restart  |  Press M for Main Menu", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 38);
+}
+
 function renderEndOverlay() {
-  if (gameState === "playing") return;
+  if (gameState !== "victory" && gameState !== "gameover") return;
 
   ctx.fillStyle = "rgba(8, 20, 33, 0.78)";
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
@@ -1210,6 +1262,8 @@ function draw() {
   renderHUD();
   renderTutorialGuide();
   renderControlBar();
+  renderMenuOverlay();
+  renderPauseOverlay();
   renderEndOverlay();
 }
 
@@ -1227,7 +1281,6 @@ function gameLoop(timestamp) {
 }
 
 resizeCanvas();
-setupLevel(1);
 window.addEventListener("resize", resizeCanvas);
 
 canvas.addEventListener("mousemove", (event) => {
@@ -1247,6 +1300,21 @@ canvas.addEventListener("mousemove", (event) => {
 
 canvas.addEventListener("mousedown", (event) => {
   const pt = getCanvasPoint(event);
+  if (gameState === "menu") {
+    for (const btn of MENU_BUTTONS) {
+      if (
+        pt.x >= btn.x &&
+        pt.x <= btn.x + btn.w &&
+        pt.y >= btn.y &&
+        pt.y <= btn.y + btn.h
+      ) {
+        setupLevel(btn.level);
+        return;
+      }
+    }
+    return;
+  }
+  if (gameState !== "playing") return;
   const bell = findBellAt(pt.x, pt.y);
   if (bell) {
     selectedBellIndex = ALL_BELLS.indexOf(bell);
@@ -1306,12 +1374,22 @@ function resetGame() {
 }
 
 window.addEventListener("keydown", (event) => {
-  if (event.code === "KeyR" && gameState !== "playing") {
-    resetGame();
+  if (gameState === "menu") {
+    if (event.key === "1") setupLevel(1);
+    else if (event.key === "2") setupLevel(2);
     return;
   }
-  if (event.code === "KeyN" && gameState === "victory" && currentLevel === 1) {
-    setupLevel(2);
+  if (event.code === "KeyP" || event.code === "Escape") {
+    if (gameState === "playing") gameState = "paused";
+    else if (gameState === "paused") gameState = "playing";
+    return;
+  }
+  if (event.code === "KeyM" && gameState !== "playing") {
+    gameState = "menu";
+    return;
+  }
+  if (event.code === "KeyR" && gameState !== "playing") {
+    resetGame();
     return;
   }
   if (gameState !== "playing") return;
