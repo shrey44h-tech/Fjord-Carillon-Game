@@ -45,9 +45,9 @@ const ICEBERGS = [
 ];
 
 const ACOUSTIC_GATES = [
-  { x: 252, y: 274, width: 54, height: 64, freqLabel: "C4", active: false },
-  { x: 488, y: 278, width: 54, height: 64, freqLabel: "E4", active: true },
-  { x: 726, y: 272, width: 54, height: 64, freqLabel: "G4", active: false },
+  { x: 252, y: 274, width: 54, height: 64, freqLabel: "C4", active: false, locked: true, openProgress: 0 },
+  { x: 488, y: 278, width: 54, height: 64, freqLabel: "E4", active: false, locked: true, openProgress: 0 },
+  { x: 726, y: 272, width: 54, height: 64, freqLabel: "G4", active: false, locked: true, openProgress: 0 },
 ];
 
 const GRAVITY = 420;
@@ -206,6 +206,19 @@ function checkChordCompletion(note, x, y) {
       text: `${target.name} +50`,
       alpha: 1.3,
     });
+
+    const nextLockedGate = ACOUSTIC_GATES.find((g) => g.locked);
+    if (nextLockedGate) {
+      nextLockedGate.locked = false;
+      nextLockedGate.active = true;
+      floatingFeedbacks.push({
+        x: nextLockedGate.x,
+        y: nextLockedGate.y - 16,
+        text: "Gate Unlocked!",
+        alpha: 1.3,
+      });
+    }
+
     currentChordIndex = (currentChordIndex + 1) % HARMONIC_CHORDS.length;
   } else {
     incorrectChords += 1;
@@ -365,6 +378,17 @@ function updateAlignment() {
   }
 }
 
+function updateGates(dt) {
+  for (const gate of ACOUSTIC_GATES) {
+    const targetOpen = gate.locked ? 0 : 1;
+    if (gate.openProgress < targetOpen) {
+      gate.openProgress = Math.min(1, gate.openProgress + dt * 1.4);
+    } else if (gate.openProgress > targetOpen) {
+      gate.openProgress = Math.max(0, gate.openProgress - dt * 1.4);
+    }
+  }
+}
+
 function update(dt) {
   elapsedTime += dt;
 
@@ -429,6 +453,7 @@ function update(dt) {
   }
 
   updateAlignment();
+  updateGates(dt);
 
   for (let i = activeRipples.length - 1; i >= 0; i--) {
     const r = activeRipples[i];
@@ -636,18 +661,38 @@ function renderIcebergs() {
 
 function renderAcousticGates() {
   for (const gate of ACOUSTIC_GATES) {
-    const leftX = gate.x - gate.width / 2;
-    const rightX = gate.x + gate.width / 2;
+    const slideOffset = gate.openProgress * 12;
+    const leftX = gate.x - gate.width / 2 - slideOffset;
+    const rightX = gate.x + gate.width / 2 + slideOffset;
     const topY = gate.y;
     const bottomY = gate.y + gate.height;
 
     // Pillars
-    ctx.fillStyle = "#324b66";
+    ctx.fillStyle = gate.locked ? "#2b3d52" : "#3a5a78";
     ctx.fillRect(leftX - 5, topY, 10, gate.height);
     ctx.fillRect(rightX - 5, topY, 10, gate.height);
 
+    // Locked barrier bars that part as openProgress increases
+    if (gate.openProgress < 1) {
+      const barrierAlpha = 0.65 * (1 - gate.openProgress);
+      ctx.strokeStyle = `rgba(255, 183, 77, ${barrierAlpha})`;
+      ctx.lineWidth = 2;
+      const midX = gate.x;
+      const gap = gate.openProgress * (gate.width / 2);
+      ctx.beginPath();
+      ctx.moveTo(leftX + 5, topY + gate.height * 0.45);
+      ctx.lineTo(midX - gap, topY + gate.height * 0.45);
+      ctx.moveTo(midX + gap, topY + gate.height * 0.45);
+      ctx.lineTo(rightX - 5, topY + gate.height * 0.45);
+      ctx.stroke();
+    }
+
     // Glowing rune caps
-    const glowColor = gate.aligned ? "#52b788" : gate.active ? "#7ce8ff" : "#5c8aa8";
+    const glowColor = gate.locked
+      ? "#ffb74d"
+      : gate.aligned
+      ? "#52b788"
+      : "#7ce8ff";
     ctx.fillStyle = glowColor;
     ctx.beginPath();
     ctx.arc(leftX, topY, 4, 0, Math.PI * 2);
@@ -655,22 +700,22 @@ function renderAcousticGates() {
     ctx.fill();
 
     // Harmonic resonance arc
-    ctx.strokeStyle = gate.aligned
+    ctx.strokeStyle = gate.locked
+      ? "rgba(255, 183, 77, 0.35)"
+      : gate.aligned
       ? "rgba(82, 183, 136, 0.85)"
-      : gate.active
-      ? "rgba(124, 232, 255, 0.75)"
-      : "rgba(124, 232, 255, 0.25)";
-    ctx.lineWidth = gate.active ? 2.5 : 1.5;
+      : "rgba(124, 232, 255, 0.75)";
+    ctx.lineWidth = gate.locked ? 1.5 : 2.5;
     ctx.beginPath();
     ctx.moveTo(leftX, topY + 12);
-    ctx.quadraticCurveTo(gate.x, topY - 12, rightX, topY + 12);
+    ctx.quadraticCurveTo(gate.x, topY - 12 - slideOffset * 0.5, rightX, topY + 12);
     ctx.stroke();
 
-    // Tuning label
-    ctx.fillStyle = "#cfe7f5";
+    // Tuning / status label
+    ctx.fillStyle = gate.locked ? "#ffb74d" : "#cfe7f5";
     ctx.font = "600 11px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(gate.freqLabel, gate.x, bottomY - 8);
+    ctx.fillText(gate.locked ? `${gate.freqLabel} (Locked)` : gate.freqLabel, gate.x, bottomY - 8);
   }
 }
 
