@@ -104,6 +104,7 @@ const HARMONIC_CHORDS = [
   { name: "C Major", notes: ["C4", "E4", "G4"] },
   { name: "D Minor", notes: ["D4", "F4", "A4"] },
   { name: "G Major", notes: ["G4", "B4", "D5"] },
+  { name: "C5 Major7", notes: ["C4", "E4", "G4", "C5"] },
 ];
 
 let currentLevel = 1; // 1 = Controlled Tutorial Room, 2 = Glacial Channels
@@ -422,8 +423,9 @@ function updateGates(dt) {
 }
 
 function updateTemperature(dt) {
-  // Smooth ambient temperature cycle (-12°C to +4°C)
-  ambientTemp = -4 + Math.sin(elapsedTime * 0.25) * 8;
+  // Smooth ambient temperature cycle (-12°C to +4°C); faster in high-pressure Level 2
+  const cycleSpeed = currentLevel > 1 ? 0.45 : 0.25;
+  ambientTemp = -4 + Math.sin(elapsedTime * cycleSpeed) * 8;
   thermalPhase = ambientTemp < -4 ? "Contraction" : "Expansion";
   // Ice expands slightly when warmer, contracts when colder
   thermalScale = 1 + (ambientTemp + 4) * 0.008;
@@ -437,9 +439,9 @@ function update(dt) {
   const effectiveDrag = WATER_DRAG * (ambientTemp < -4 ? 0.75 : 1.35);
   const driftMultiplier = ambientTemp < -4 ? 1.25 : 0.75;
 
-  // Introductory iceberg cycling in Level 1 (non-hazardous); full calving in Level 2+
+  // Introductory iceberg cycling in Level 1 (non-hazardous); high-pressure calving in Level 2+
   for (const berg of ICEBERGS) {
-    const speedFactor = currentLevel === 1 ? 0.5 : driftMultiplier;
+    const speedFactor = currentLevel === 1 ? 0.5 : driftMultiplier * 1.4;
     berg.x += berg.vx * speedFactor * dt;
     if (berg.x <= berg.minX || berg.x >= berg.maxX) {
       berg.x = Math.max(berg.minX, Math.min(berg.maxX, berg.x));
@@ -451,17 +453,17 @@ function update(dt) {
   // Calving ice chunks (Level 2+)
   if (currentLevel > 1) {
     calveTimer -= dt;
-    if (calveTimer <= 0 && CALVED_CHUNKS.length < 4) {
+    if (calveTimer <= 0 && CALVED_CHUNKS.length < 5) {
       const sourceBerg = ICEBERGS[Math.floor(Math.random() * ICEBERGS.length)];
       CALVED_CHUNKS.push({
         x: sourceBerg.x,
         y: sourceBerg.y + 12,
-        vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 14),
+        vx: (Math.random() < 0.5 ? -1 : 1) * (22 + Math.random() * 16),
         vy: 30,
         radius: 7 + Math.random() * 4,
         life: 7.0,
       });
-      calveTimer = ambientTemp > -4 ? 3.2 : 5.5;
+      calveTimer = ambientTemp > -4 ? 2.4 : 4.2;
     }
   }
 
