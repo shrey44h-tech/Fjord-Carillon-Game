@@ -1078,14 +1078,22 @@ function renderControlBar() {
   ctx.lineTo(LOGICAL_WIDTH, y);
   ctx.stroke();
 
-  ctx.fillStyle = "#778da9";
-  ctx.font = "14px system-ui, sans-serif";
+  const unlockedCount = ACOUSTIC_GATES.filter((g) => !g.locked).length;
+  const target = HARMONIC_CHORDS[currentChordIndex];
+  const progressText = `Chord Progress: ${recentStrikes.length}/${target.notes.length}  |  Objective: Unlock Gates (${unlockedCount}/${ACOUSTIC_GATES.length})  |  Status: ${gameState.toUpperCase()}`;
+
+  ctx.fillStyle = "#e0e1dd";
+  ctx.font = "600 13px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  ctx.fillText(progressText, LOGICAL_WIDTH / 2, y + 34);
+
+  ctx.fillStyle = "#778da9";
+  ctx.font = "13px system-ui, sans-serif";
   ctx.fillText(
     "1-9/Click: Strike | Left/Right: Select | Q/E: Adjust Bell | A/D or Drag: Move Floe Rig",
     LOGICAL_WIDTH / 2,
-    y + LAYOUT.controlsHeight / 2
+    y + 74
   );
 }
 
